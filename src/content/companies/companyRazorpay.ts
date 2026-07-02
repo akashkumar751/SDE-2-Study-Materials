@@ -39,7 +39,7 @@ APIs, concurrency-safe booking are directly relevant. Lean into API design depth
 correctness specifically, since these map to Razorpay's actual product.`,
 
   diagram: `flowchart LR
-    Screen["DSA Screen"] --> Onsite["Onsite: 2 DSA + 1-2 System Design\\n(payments/API-design bent) + Behavioral"]`,
+    Screen["DSA Screen"] --> Onsite["Onsite: 2 DSA + 1-2 System Design\\n(payments/API-design focus)\\n+ Behavioral"]`,
 
   examples: [],
 
