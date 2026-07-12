@@ -243,3 +243,7 @@ export function findNavTopic(slug: string): { section: NavSection; title: string
   }
   return undefined;
 }
+
+export function findSection(slug: string): NavSection | undefined {
+  return SECTIONS.find((section) => section.slug === slug);
+}
