@@ -62,12 +62,50 @@ function sectionLines(parsed: ParsedResume, matchers: string[]): { line: string;
 }
 
 function looksLikeBullet(line: string): boolean {
-  return BULLET_MARKER_PATTERN.test(line) || line.trim().length > 40;
+  return BULLET_MARKER_PATTERN.test(line);
 }
 
 function looksLikeHeaderOrDateLine(line: string): boolean {
   const trimmed = line.trim();
   return DATE_RANGE_PATTERN.test(trimmed) && trimmed.split(/\s+/).length <= 8;
+}
+
+/**
+ * PDF text extraction wraps a single logical bullet across multiple physical
+ * lines (e.g. a metric like "by 80%" can land on the line after the one
+ * containing the bullet marker). Checks that need the FULL bullet text (like
+ * "does this contain a number anywhere") must operate on merged text, not a
+ * single physical line, or they misfire on the wrapped fragment.
+ */
+function collectLogicalBullets(
+  parsed: ParsedResume,
+  matchers: string[],
+): { text: string; startIndex: number }[] {
+  const section = parsed.sections.find((s) =>
+    matchers.some((m) => s.name.toLowerCase().includes(m)),
+  );
+  if (!section) return [];
+
+  const bullets: { text: string; startIndex: number }[] = [];
+  let current: { text: string; startIndex: number } | null = null;
+
+  for (let i = section.startLine + 1; i <= section.endLine; i++) {
+    const line = parsed.lines[i] ?? '';
+    const trimmed = line.trim();
+    if (trimmed.length === 0) continue;
+
+    if (BULLET_MARKER_PATTERN.test(line)) {
+      if (current) bullets.push(current);
+      current = { text: trimmed, startIndex: i };
+    } else if (looksLikeHeaderOrDateLine(trimmed)) {
+      if (current) bullets.push(current);
+      current = null; // job title/date lines end the current bullet and aren't bullets themselves
+    } else if (current) {
+      current.text += ' ' + trimmed; // wrapped continuation of the current bullet
+    }
+  }
+  if (current) bullets.push(current);
+  return bullets;
 }
 
 function checkContactInfo(parsed: ParsedResume): ResumeFinding[] {
@@ -253,28 +291,22 @@ function checkWeakLeadIns(parsed: ParsedResume): ResumeFinding[] {
 
 function checkQuantification(parsed: ParsedResume): ResumeFinding[] {
   const findings: ResumeFinding[] = [];
-  const candidateLines = [
-    ...sectionLines(parsed, ['experience', 'employment']),
-    ...sectionLines(parsed, ['project']),
+  const bullets = [
+    ...collectLogicalBullets(parsed, ['experience', 'employment']),
+    ...collectLogicalBullets(parsed, ['project']),
   ];
 
-  for (const { line, index } of candidateLines) {
-    const trimmed = line.trim();
-    if (
-      looksLikeBullet(trimmed) &&
-      !looksLikeHeaderOrDateLine(trimmed) &&
-      !/\d/.test(trimmed) &&
-      trimmed.length > 30
-    ) {
+  for (const { text, startIndex } of bullets) {
+    if (!/\d/.test(text) && text.length > 30) {
       findings.push({
-        id: findingId('quantify', index),
+        id: findingId('quantify', startIndex),
         category: 'content-impact',
         severity: 'low',
         title: 'Bullet has no quantified impact',
-        detail: `"${trimmed.replace(BULLET_MARKER_PATTERN, '')}" — consider adding a real number: latency reduced by X%, requests/sec handled, team size, users impacted, time saved. Only add numbers you can actually back up in an interview — this needs your own data, so it isn't auto-fixed.`,
+        detail: `"${text.replace(BULLET_MARKER_PATTERN, '')}" — consider adding a real number: latency reduced by X%, requests/sec handled, team size, users impacted, time saved. Only add numbers you can actually back up in an interview — this needs your own data, so it isn't auto-fixed.`,
         autoFixable: false,
-        lineIndex: index,
-        originalText: trimmed,
+        lineIndex: startIndex,
+        originalText: text,
       });
     }
   }
